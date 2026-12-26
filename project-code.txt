@@ -1,0 +1,1715 @@
+
+========== ./AGENTS.md ==========
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
+
+========== ./app/dashboard/layout.tsx ==========
+
+import AuthGuard from '@/components/layout/AuthGuard'
+
+const DashboardLayout = ({ children }: any) => {
+    return (
+        <AuthGuard>
+            {children}
+        </AuthGuard>
+    )
+}
+
+export default DashboardLayout
+
+========== ./app/dashboard/page.tsx ==========
+
+'use client'
+
+import { useEffect, useState } from 'react'
+import axios from 'axios'
+import { getToken, removeToken } from '@/lib/token'
+
+const api = 'http://127.0.0.1:3000/api/v1'
+
+type Workspace = {
+    id: string
+    name: string
+    slug: string
+    owner_id: string
+    created_at: string
+    updated_at: string
+}
+
+const Dashboard = () => {
+    const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+    const [loading, setLoading] = useState(true)
+    const [saving, setSaving] = useState(false)
+    const [error, setError] = useState('')
+
+    const [modal, setModal] = useState('')
+    const [selected, setSelected] = useState<Workspace | null>(null)
+
+    const [name, setName] = useState('')
+    const [slug, setSlug] = useState('')
+
+    function makeSlug(value: string) {
+        return value
+            .toLowerCase()
+            .trim()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-|-$/g, '')
+    }
+
+    async function getWorkspaces() {
+        const token = getToken()
+
+        if (!token) {
+            removeToken()
+            window.location.href = '/login'
+            return
+        }
+
+        try {
+            const { data } = await axios.get(api + '/workspaces/', {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            })
+
+            setWorkspaces(data)
+        } catch (error: any) {
+            console.error(error)
+
+            if (error.response?.status === 401) {
+                removeToken()
+                window.location.href = '/login'
+            } else {
+                setError('Could not load workspaces. Please try again.')
+            }
+        }
+
+        setLoading(false)
+    }
+
+    useEffect(() => {
+        getWorkspaces()
+    }, [])
+
+    function openCreate() {
+        setSelected(null)
+        setName('')
+        setSlug('')
+        setError('')
+        setModal('create')
+    }
+
+    function openEdit(workspace: Workspace) {
+        setSelected(workspace)
+        setName(workspace.name)
+        setSlug(workspace.slug)
+        setError('')
+        setModal('edit')
+    }
+
+    async function saveWorkspace(e: any) {
+        e.preventDefault()
+
+        const token = getToken()
+
+        if (!token) {
+            removeToken()
+            window.location.href = '/login'
+            return
+        }
+
+        setSaving(true)
+        setError('')
+
+        try {
+            const config = {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            }
+
+            if (modal === 'create') {
+                const { data } = await axios.post(
+                    api + '/workspaces/',
+                    {
+                        name: name,
+                        slug: slug || makeSlug(name)
+                    },
+                    config
+                )
+
+                setWorkspaces([...workspaces, data])
+            }
+
+            if (modal === 'edit' && selected) {
+                const { data } = await axios.patch(
+                    api + '/workspaces/' + selected.slug,
+                    {
+                        name: name,
+                        slug: slug
+                    },
+                    config
+                )
+
+                setWorkspaces(workspaces.map(item =>
+                    item.id === selected.id ? data : item
+                ))
+            }
+
+            setModal('')
+            setSelected(null)
+        } catch (error: any) {
+            console.error(error)
+            setError('Could not save workspace. Please try again.')
+        }
+
+        setSaving(false)
+    }
+
+    async function deleteWorkspace() {
+        if (!selected) return
+
+        const token = getToken()
+
+        if (!token) {
+            removeToken()
+            window.location.href = '/login'
+            return
+        }
+
+        setSaving(true)
+        setError('')
+
+        try {
+            await axios.delete(api + '/workspaces/' + selected.slug, {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            })
+
+            setWorkspaces(workspaces.filter(item => item.id !== selected.id))
+            setModal('')
+            setSelected(null)
+        } catch (error: any) {
+            console.error(error)
+            setError('Could not delete workspace. Please try again.')
+        }
+
+        setSaving(false)
+    }
+
+    async function Logout() {
+        const token = getToken()
+        const refreshToken = localStorage.getItem('refresh_token')
+
+        try {
+            if (token && refreshToken) {
+                await axios.post(
+                    api + '/auth/logout',
+                    {
+                        refresh_token: refreshToken
+                    },
+                    {
+                        headers: {
+                            Authorization: `Bearer ${token}`
+                        }
+                    }
+                )
+            }
+        } catch (error) {
+            console.error(error)
+        }
+
+        removeToken()
+        window.location.href = '/login'
+    }
+
+    return (
+        <div className="min-h-screen bg-[#09090b] text-white">
+
+            <aside className="fixed left-0 top-0 hidden h-screen w-64 border-r border-white/10 bg-[#111113] p-6 lg:block">
+
+                <div className="mb-12 flex items-center gap-3">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-violet-600 text-xl font-bold">
+                        T
+                    </div>
+
+                    <div>
+                        <h1 className="text-lg font-bold">TaskFlow</h1>
+                        <p className="text-xs text-zinc-500">Workspace manager</p>
+                    </div>
+                </div>
+
+                <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                    Menu
+                </p>
+
+                <div className="flex items-center gap-3 rounded-xl bg-violet-500/10 px-4 py-3 text-sm font-medium text-violet-400">
+                    <span>▦</span>
+                    Dashboard
+                </div>
+
+                <div className="absolute bottom-6 left-6 right-6">
+                    <button
+                        onClick={Logout}
+                        className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm text-zinc-400 transition hover:bg-red-500/10 hover:text-red-400"
+                    >
+                        <span>↪</span>
+                        Log out
+                    </button>
+                </div>
+
+            </aside>
+
+            <div className="lg:pl-64">
+
+                <header className="sticky top-0 z-20 flex h-20 items-center justify-between border-b border-white/10 bg-[#09090b]/90 px-5 backdrop-blur-xl sm:px-8">
+
+                    <div>
+                        <h2 className="font-semibold">Dashboard</h2>
+                        <p className="text-xs text-zinc-500">
+                            Manage your workspaces
+                        </p>
+                    </div>
+
+                    <button
+                        onClick={Logout}
+                        className="rounded-lg px-4 py-2 text-sm text-zinc-400 transition hover:bg-red-500/10 hover:text-red-400 lg:hidden"
+                    >
+                        Log out
+                    </button>
+
+                </header>
+
+                <main className="mx-auto max-w-7xl p-5 sm:p-8">
+
+                    <div className="mb-10 flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
+
+                        <div>
+                            <p className="mb-2 text-sm font-medium text-violet-400">
+                                WORKSPACE OVERVIEW
+                            </p>
+
+                            <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+                                Your workspaces
+                            </h1>
+
+                            <p className="mt-3 text-sm text-zinc-500">
+                                Organize your team and projects in one place.
+                            </p>
+                        </div>
+
+                        <button
+                            onClick={openCreate}
+                            className="flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold transition hover:bg-violet-500"
+                        >
+                            <span className="text-xl">+</span>
+                            Create workspace
+                        </button>
+
+                    </div>
+
+                    <div className="mb-8 grid grid-cols-1 gap-5 sm:grid-cols-2">
+
+                        <div className="rounded-2xl border border-white/10 bg-[#111113] p-6">
+                            <p className="text-sm text-zinc-500">Total workspaces</p>
+                            <p className="mt-3 text-3xl font-bold">
+                                {workspaces.length}
+                            </p>
+                            <p className="mt-2 text-xs text-zinc-600">
+                                Workspaces in your account
+                            </p>
+                        </div>
+
+                        <div className="rounded-2xl border border-white/10 bg-[#111113] p-6">
+                            <p className="text-sm text-zinc-500">Account status</p>
+                            <p className="mt-3 text-2xl font-bold text-emerald-400">
+                                Active
+                            </p>
+                            <p className="mt-2 text-xs text-zinc-600">
+                                Your account is connected
+                            </p>
+                        </div>
+
+                    </div>
+
+                    {error && !modal && (
+                        <div className="mb-6 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+                            {error}
+                        </div>
+                    )}
+
+                    <div className="mb-5 flex items-center justify-between">
+                        <div>
+                            <h2 className="text-lg font-semibold">All workspaces</h2>
+                            <p className="mt-1 text-xs text-zinc-500">
+                                Your available workspaces
+                            </p>
+                        </div>
+
+                        <span className="rounded-lg border border-white/10 bg-[#111113] px-3 py-2 text-xs text-zinc-400">
+                            {workspaces.length} total
+                        </span>
+                    </div>
+
+                    {loading ? (
+                        <div className="rounded-2xl border border-white/10 bg-[#111113] p-12 text-center text-sm text-zinc-500">
+                            Loading workspaces...
+                        </div>
+                    ) : workspaces.length === 0 ? (
+                        <div className="rounded-2xl border border-dashed border-white/15 bg-[#111113] px-6 py-20 text-center">
+
+                            <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-2xl bg-violet-500/10 text-3xl text-violet-400">
+                                ▦
+                            </div>
+
+                            <h3 className="text-lg font-semibold">
+                                No workspaces yet
+                            </h3>
+
+                            <p className="mt-2 text-sm text-zinc-500">
+                                Create your first workspace to get started.
+                            </p>
+
+                            <button
+                                onClick={openCreate}
+                                className="mt-6 rounded-xl bg-violet-600 px-5 py-3 text-sm font-semibold transition hover:bg-violet-500"
+                            >
+                                Create workspace
+                            </button>
+
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+
+                            {workspaces.map((workspace, index) => (
+                                <div
+                                    key={workspace.id}
+                                    className="rounded-2xl border border-white/10 bg-[#111113] p-5 transition hover:border-violet-500/40 hover:bg-[#151518]"
+                                >
+
+                                    <div className="mb-6 flex items-start justify-between">
+
+                                        <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-violet-500/10 text-lg font-bold text-violet-400">
+                                            {workspace.name.charAt(0).toUpperCase()}
+                                        </div>
+
+                                        <div className="flex gap-2">
+
+                                            <button
+                                                onClick={() => openEdit(workspace)}
+                                                className="rounded-lg px-3 py-2 text-xs text-zinc-400 transition hover:bg-white/10 hover:text-white"
+                                            >
+                                                Edit
+                                            </button>
+
+                                            <button
+                                                onClick={() => {
+                                                    setSelected(workspace)
+                                                    setError('')
+                                                    setModal('delete')
+                                                }}
+                                                className="rounded-lg px-3 py-2 text-xs text-red-400 transition hover:bg-red-500/10"
+                                            >
+                                                Delete
+                                            </button>
+
+                                        </div>
+
+                                    </div>
+
+                                    <h3 className="text-lg font-semibold">
+                                        {workspace.name}
+                                    </h3>
+
+                                    <p className="mt-2 truncate text-xs text-zinc-500">
+                                        {workspace.slug}
+                                    </p>
+
+                                    <div className="mt-6 flex items-center justify-between border-t border-white/10 pt-4">
+
+                                        <span className="text-xs text-zinc-600">
+                                            Workspace {index + 1}
+                                        </span>
+
+                                        <button
+                                            onClick={() => window.location.href = '/workspaces/' + workspace.slug}
+                                            className="text-sm font-semibold text-violet-400 transition hover:text-violet-300"
+                                        >
+                                            Open workspace →
+                                        </button>
+
+                                    </div>
+
+                                </div>
+                            ))}
+
+                        </div>
+                    )}
+
+                </main>
+            </div>
+
+            {modal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+
+                    <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#18181b] p-6 shadow-2xl">
+
+                        {modal === 'delete' ? (
+                            <>
+                                <h2 className="text-xl font-bold">
+                                    Delete workspace?
+                                </h2>
+
+                                <p className="mt-3 text-sm leading-6 text-zinc-400">
+                                    Are you sure you want to delete "{selected?.name}"?
+                                    This action cannot be undone.
+                                </p>
+
+                                {error && (
+                                    <p className="mt-4 text-sm text-red-400">
+                                        {error}
+                                    </p>
+                                )}
+
+                                <div className="mt-8 flex justify-end gap-3">
+
+                                    <button
+                                        onClick={() => setModal('')}
+                                        className="rounded-xl border border-white/10 px-4 py-2.5 text-sm text-zinc-400 transition hover:bg-white/5"
+                                    >
+                                        Cancel
+                                    </button>
+
+                                    <button
+                                        onClick={deleteWorkspace}
+                                        disabled={saving}
+                                        className="rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold transition hover:bg-red-500 disabled:opacity-50"
+                                    >
+                                        {saving ? 'Deleting...' : 'Delete'}
+                                    </button>
+
+                                </div>
+                            </>
+                        ) : (
+                            <>
+                                <h2 className="text-xl font-bold">
+                                    {modal === 'create' ? 'Create workspace' : 'Edit workspace'}
+                                </h2>
+
+                                <p className="mt-2 text-sm text-zinc-500">
+                                    Enter your workspace information below.
+                                </p>
+
+                                <form onSubmit={saveWorkspace} className="mt-6 space-y-5">
+
+                                    <div>
+                                        <label className="mb-2 block text-sm font-medium text-zinc-300">
+                                            Workspace name
+                                        </label>
+
+                                        <input
+                                            value={name}
+                                            onChange={(e) => {
+                                                setName(e.target.value)
+
+                                                if (modal === 'create') {
+                                                    setSlug(makeSlug(e.target.value))
+                                                }
+                                            }}
+                                            placeholder="My workspace"
+                                            required
+                                            className="w-full rounded-xl border border-white/10 bg-[#09090b] px-4 py-3 text-sm text-white outline-none transition placeholder:text-zinc-600 focus:border-violet-500"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label className="mb-2 block text-sm font-medium text-zinc-300">
+                                            Workspace slug
+                                        </label>
+
+                                        <input
+                                            value={slug}
+                                            onChange={(e) => setSlug(e.target.value)}
+                                            placeholder="my-workspace"
+                                            required
+                                            className="w-full rounded-xl border border-white/10 bg-[#09090b] px-4 py-3 text-sm text-white outline-none transition placeholder:text-zinc-600 focus:border-violet-500"
+                                        />
+
+                                        <p className="mt-2 text-xs text-zinc-600">
+                                            Used in your workspace URL.
+                                        </p>
+                                    </div>
+
+                                    {error && (
+                                        <p className="text-sm text-red-400">
+                                            {error}
+                                        </p>
+                                    )}
+
+                                    <div className="flex justify-end gap-3 pt-3">
+
+                                        <button
+                                            type="button"
+                                            onClick={() => setModal('')}
+                                            className="rounded-xl border border-white/10 px-4 py-2.5 text-sm text-zinc-400 transition hover:bg-white/5"
+                                        >
+                                            Cancel
+                                        </button>
+
+                                        <button
+                                            type="submit"
+                                            disabled={saving}
+                                            className="rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-semibold transition hover:bg-violet-500 disabled:opacity-50"
+                                        >
+                                            {saving ? 'Saving...' : modal === 'create' ? 'Create' : 'Save changes'}
+                                        </button>
+
+                                    </div>
+
+                                </form>
+                            </>
+                        )}
+
+                    </div>
+                </div>
+            )}
+
+        </div>
+    )
+}
+
+export default Dashboard
+
+========== ./app/globals.css ==========
+
+@import "tailwindcss";
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #f9fafb;
+    color: #111827;
+    font-family: Arial, Helvetica, sans-serif;
+}
+
+========== ./app/layout.tsx ==========
+
+import type { Metadata } from 'next'
+import './globals.css'
+import AuthGuard from '@/components/layout/AuthGuard'
+
+export const metadata: Metadata = {
+    title: 'Task Management',
+    description: 'Task Management Application',
+}
+
+export default function RootLayout({
+    children,
+}: Readonly<{
+    children: React.ReactNode
+}>) {
+    return (
+        <html lang="en">
+            <body>
+                <AuthGuard>
+    {children}
+</AuthGuard>
+            </body>
+        </html>
+    )
+}
+
+========== ./app/login/page.tsx ==========
+'use client'
+
+import { useState } from 'react'
+import axios from 'axios'
+import Link from 'next/link'
+import { saveToken } from '@/lib/token'
+
+const api = 'http://127.0.0.1:3000/api/v1'
+
+const Login = () => {
+    const [showPassword, setShowPassword] = useState(false)
+
+    async function LoginFn(obj: any) {
+        try {
+            const { data } = await axios.post(api + '/auth/login', obj)
+
+            saveToken(data.access_token, data.refresh_token)
+
+            if (data.access_token) {
+                window.location.href = '/dashboard'
+            }
+
+        } catch (error: any) {
+            alert(error.response?.data?.error?.message || error.response?.data?.message || 'Login failed')
+        }
+    }
+
+    const handleSubmit = (e: any) => {
+        e.preventDefault()
+
+        let obj = {
+            email: e.target.email.value,
+            password: e.target.password.value
+        }
+
+        LoginFn(obj)
+    }
+
+    return (
+        <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
+            <div className="w-full max-w-md bg-white p-8 rounded-xl shadow-sm border">
+
+                <h1 className="text-3xl font-bold text-gray-900 text-center">
+                    Welcome back
+                </h1>
+
+                <p className="text-gray-500 text-center mt-2">
+                    Login to your account
+                </p>
+
+                <form onSubmit={handleSubmit} className="mt-8 space-y-5">
+
+                    <div>
+                        <label className="block text-sm font-medium mb-2">Email</label>
+                        <input type="email" name="email" placeholder="Enter your email" required className="w-full border rounded-lg px-4 py-3 outline-none focus:border-blue-500" />
+                    </div>
+
+                    <div>
+                        <label className="block text-sm font-medium mb-2">Password</label>
+
+                        <div className="relative">
+                            <input type={showPassword ? 'text' : 'password'} name="password" placeholder="Enter your password" required className="w-full border rounded-lg px-4 py-3 outline-none focus:border-blue-500" />
+
+                            <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-3 text-sm text-gray-500">
+                                {showPassword ? 'Hide' : 'Show'}
+                            </button>
+                        </div>
+                    </div>
+
+                    <button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg font-medium">
+                        Login
+                    </button>
+
+                </form>
+
+                <p className="text-center text-sm text-gray-500 mt-6">
+                    Don't have an account?{' '}
+                    <Link href="/register" className="text-blue-600 font-medium">Register</Link>
+                </p>
+
+            </div>
+        </div>
+    )
+}
+
+export default Login
+========== ./app/page.tsx ==========
+
+import { redirect } from 'next/navigation'
+
+export default function Home() {
+    redirect('/login')
+}
+
+========== ./app/register/page.tsx ==========
+
+'use client'
+
+import { useState } from 'react'
+import axios from 'axios'
+import Link from 'next/link'
+import { saveToken } from '@/lib/token'
+
+const api = 'http://127.0.0.1:3000/api/v1'
+
+const Register = () => {
+    const [showPassword, setShowPassword] = useState(false)
+
+    async function RegisterFn(obj: any) {
+        try {
+            const { data } = await axios.post(api + '/auth/register', obj)
+
+            if (data.access_token && data.refresh_token) {
+                saveToken(data.access_token, data.refresh_token)
+                window.location.href = '/dashboard'
+            } else {
+                window.location.href = '/login'
+            }
+
+        } catch (error: any) {
+            alert(error.response?.data?.error?.message || error.response?.data?.message || 'Registration failed')
+        }
+    }
+
+    const handleSubmit = (e: any) => {
+        e.preventDefault()
+
+        let obj = {
+            display_name: e.target.display_name.value,
+            email: e.target.email.value,
+            password: e.target.password.value
+        }
+
+        RegisterFn(obj)
+    }
+
+    return (
+        <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
+            <div className="w-full max-w-md bg-white p-8 rounded-xl shadow-sm border">
+
+                <h1 className="text-3xl font-bold text-gray-900 text-center">
+                    Create account
+                </h1>
+
+                <p className="text-gray-500 text-center mt-2">
+                    Get started with your workspace
+                </p>
+
+                <form onSubmit={handleSubmit} className="mt-8 space-y-5">
+
+                    <div>
+                        <label className="block text-sm font-medium mb-2">Full name</label>
+                        <input type="text" name="display_name" placeholder="Enter your name" required className="w-full border rounded-lg px-4 py-3 outline-none focus:border-blue-500" />
+                    </div>
+
+                    <div>
+                        <label className="block text-sm font-medium mb-2">Email</label>
+                        <input type="email" name="email" placeholder="Enter your email" required className="w-full border rounded-lg px-4 py-3 outline-none focus:border-blue-500" />
+                    </div>
+
+                    <div>
+                        <label className="block text-sm font-medium mb-2">Password</label>
+
+                        <div className="relative">
+                            <input type={showPassword ? 'text' : 'password'} name="password" placeholder="At least 8 characters" minLength={8} required className="w-full border rounded-lg px-4 py-3 outline-none focus:border-blue-500" />
+
+                            <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-3 text-sm text-gray-500">
+                                {showPassword ? 'Hide' : 'Show'}
+                            </button>
+                        </div>
+                    </div>
+
+                    <button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white py-3 rounded-lg font-medium">
+                        Create account
+                    </button>
+
+                </form>
+
+                <p className="text-center text-sm text-gray-500 mt-6">
+                    Already have an account?{' '}
+                    <Link href="/login" className="text-blue-600 font-medium">Login</Link>
+                </p>
+
+            </div>
+        </div>
+    )
+}
+
+export default Register
+
+========== ./app/workspaces/[workspaceSlug]/page.tsx ==========
+
+'use client'
+
+import { useEffect, useState } from 'react'
+import axios from 'axios'
+import { getToken, removeToken } from '@/lib/token'
+
+const api = 'http://127.0.0.1:3000/api/v1'
+
+type Workspace = {
+    id: string
+    name: string
+    slug: string
+    owner_id: string
+}
+
+type Member = {
+    workspace_id: string
+    user_id: string
+    role: string
+    created_at: string
+    user: {
+        id: string
+        email: string
+        display_name: string
+        avatar_url: string | null
+    }
+}
+
+const WorkspaceDetails = () => {
+    const [workspace, setWorkspace] = useState<Workspace | null>(null)
+    const [members, setMembers] = useState<Member[]>([])
+    const [currentUser, setCurrentUser] = useState<any>(null)
+
+    const [slug, setSlug] = useState('')
+    const [loading, setLoading] = useState(true)
+    const [saving, setSaving] = useState(false)
+    const [error, setError] = useState('')
+    const [message, setMessage] = useState('')
+
+    const [userId, setUserId] = useState('')
+    const [email, setEmail] = useState('')
+    const [role, setRole] = useState('member')
+    const [transferId, setTransferId] = useState('')
+
+    async function getData() {
+        const token = getToken()
+
+        if (!token) {
+            removeToken()
+            window.location.href = '/login'
+            return
+        }
+
+        const workspaceSlug = window.location.pathname.split('/').pop() || ''
+        setSlug(workspaceSlug)
+
+        try {
+            const config = {
+                headers: {
+                    Authorization: `Bearer ${token}`
+                }
+            }
+
+            const workspaceResponse = await axios.get(
+                api + '/workspaces/' + workspaceSlug,
+                config
+            )
+
+            const membersResponse = await axios.get(
+                api + '/workspaces/' + workspaceSlug + '/members',
+                config
+            )
+
+            const userResponse = await axios.get(
+                api + '/auth/me',
+                config
+            )
+
+            setWorkspace(workspaceResponse.data)
+            setMembers(membersResponse.data)
+            setCurrentUser(userResponse.data.user || userResponse.data)
+        } catch (error: any) {
+            console.error(error)
+
+            if (error.response?.status === 401) {
+                removeToken()
+                window.location.href = '/login'
+            } else {
+                setError('Could not load workspace information.')
+            }
+        }
+
+        setLoading(false)
+    }
+
+    useEffect(() => {
+        getData()
+    }, [])
+
+    const currentMember = members.find(
+        item => item.user_id === currentUser?.id
+    )
+
+    const isOwner = currentUser?.id === workspace?.owner_id
+
+    const canManage =
+        isOwner || currentMember?.role === 'admin'
+
+    async function addMember(e: any) {
+        e.preventDefault()
+
+        const token = getToken()
+
+        if (!token) {
+            window.location.href = '/login'
+            return
+        }
+
+        setSaving(true)
+        setError('')
+        setMessage('')
+
+        try {
+            const { data } = await axios.post(
+                api + '/workspaces/' + slug + '/members',
+                {
+                    user_id: userId,
+                    role: role
+                },
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    }
+                }
+            )
+
+            setMembers([...members, data])
+            setUserId('')
+            setMessage('Member added successfully.')
+        } catch (error) {
+            console.error(error)
+            setError('Could not add member. Check the user ID and try again.')
+        }
+
+        setSaving(false)
+    }
+
+    async function inviteMember(e: any) {
+        e.preventDefault()
+
+        const token = getToken()
+
+        if (!token) {
+            window.location.href = '/login'
+            return
+        }
+
+        setSaving(true)
+        setError('')
+        setMessage('')
+
+        try {
+            await axios.post(
+                api + '/workspaces/' + slug + '/members/invite',
+                {
+                    email: email,
+                    role: role
+                },
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    }
+                }
+            )
+
+            setEmail('')
+            setMessage('Invitation sent successfully.')
+        } catch (error) {
+            console.error(error)
+            setError('Could not send invitation. Please try again.')
+        }
+
+        setSaving(false)
+    }
+
+    async function changeRole(memberId: string, newRole: string) {
+        const token = getToken()
+
+        if (!token) {
+            window.location.href = '/login'
+            return
+        }
+
+        setError('')
+        setMessage('')
+
+        try {
+            const { data } = await axios.patch(
+                api + '/workspaces/' + slug + '/members/' + memberId,
+                {
+                    role: newRole
+                },
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    }
+                }
+            )
+
+            setMembers(members.map(item =>
+                item.user_id === memberId ? data : item
+            ))
+
+            setMessage('Member role updated.')
+        } catch (error) {
+            console.error(error)
+            setError('Could not change member role.')
+        }
+    }
+
+    async function removeMember(memberId: string) {
+        const token = getToken()
+
+        if (!token) {
+            window.location.href = '/login'
+            return
+        }
+
+        setError('')
+        setMessage('')
+
+        if (!window.confirm('Are you sure you want to remove this member?')) {
+            return
+        }
+
+        try {
+            await axios.delete(
+                api + '/workspaces/' + slug + '/members/' + memberId,
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    }
+                }
+            )
+
+            setMembers(members.filter(item => item.user_id !== memberId))
+            setMessage('Member removed successfully.')
+        } catch (error) {
+            console.error(error)
+            setError('Could not remove this member.')
+        }
+    }
+
+    async function leaveWorkspace() {
+        const token = getToken()
+
+        if (!token) {
+            window.location.href = '/login'
+            return
+        }
+
+        if (!window.confirm('Are you sure you want to leave this workspace?')) {
+            return
+        }
+
+        try {
+            await axios.post(
+                api + '/workspaces/' + slug + '/leave',
+                {},
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    }
+                }
+            )
+
+            window.location.href = '/dashboard'
+        } catch (error) {
+            console.error(error)
+            setError('Could not leave this workspace.')
+        }
+    }
+
+    async function transferOwnership(e: any) {
+        e.preventDefault()
+
+        const token = getToken()
+
+        if (!token) {
+            window.location.href = '/login'
+            return
+        }
+
+        if (!window.confirm('Are you sure you want to transfer ownership?')) {
+            return
+        }
+
+        setSaving(true)
+        setError('')
+
+        try {
+            await axios.post(
+                api + '/workspaces/' + slug + '/transfer-ownership',
+                {
+                    user_id: transferId
+                },
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    }
+                }
+            )
+
+            window.location.href = '/dashboard'
+        } catch (error) {
+            console.error(error)
+            setError('Could not transfer workspace ownership.')
+        }
+
+        setSaving(false)
+    }
+
+    if (loading) {
+        return (
+            <div className="flex min-h-screen items-center justify-center bg-[#09090b] text-zinc-400">
+                Loading workspace...
+            </div>
+        )
+    }
+
+    if (!workspace) {
+        return (
+            <div className="flex min-h-screen items-center justify-center bg-[#09090b] p-5 text-center text-red-400">
+                {error || 'Workspace not found.'}
+            </div>
+        )
+    }
+
+    return (
+        <div className="min-h-screen bg-[#09090b] text-white">
+
+            <header className="flex h-20 items-center justify-between border-b border-white/10 px-5 sm:px-8">
+
+                <div>
+                    <button
+                        onClick={() => window.location.href = '/dashboard'}
+                        className="mb-1 text-xs text-zinc-500 transition hover:text-violet-400"
+                    >
+                        ← Back to dashboard
+                    </button>
+
+                    <h1 className="text-lg font-bold">
+                        {workspace.name}
+                    </h1>
+                </div>
+
+                <button
+                    onClick={() => window.location.href = '/dashboard'}
+                    className="rounded-xl border border-white/10 px-4 py-2 text-sm text-zinc-400 transition hover:bg-white/5 hover:text-white"
+                >
+                    Dashboard
+                </button>
+
+            </header>
+
+            <main className="mx-auto max-w-7xl p-5 sm:p-8">
+
+                <div className="mb-8">
+                    <p className="mb-2 text-sm font-medium text-violet-400">
+                        WORKSPACE SETTINGS
+                    </p>
+
+                    <h2 className="text-3xl font-bold">
+                        {workspace.name}
+                    </h2>
+
+                    <p className="mt-2 text-sm text-zinc-500">
+                        Manage your workspace members and permissions.
+                    </p>
+                </div>
+
+                {error && (
+                    <div className="mb-5 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-400">
+                        {error}
+                    </div>
+                )}
+
+                {message && (
+                    <div className="mb-5 rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-400">
+                        {message}
+                    </div>
+                )}
+
+                <div className="mb-8 grid grid-cols-1 gap-5 sm:grid-cols-3">
+
+                    <div className="rounded-2xl border border-white/10 bg-[#111113] p-5">
+                        <p className="text-sm text-zinc-500">Workspace</p>
+                        <p className="mt-3 truncate text-lg font-semibold">
+                            {workspace.name}
+                        </p>
+                    </div>
+
+                    <div className="rounded-2xl border border-white/10 bg-[#111113] p-5">
+                        <p className="text-sm text-zinc-500">Members</p>
+                        <p className="mt-3 text-3xl font-bold">
+                            {members.length}
+                        </p>
+                    </div>
+
+                    <div className="rounded-2xl border border-white/10 bg-[#111113] p-5">
+                        <p className="text-sm text-zinc-500">Your role</p>
+                        <p className="mt-3 text-lg font-semibold capitalize text-violet-400">
+                            {isOwner ? 'Owner' : currentMember?.role || 'Member'}
+                        </p>
+                    </div>
+
+                </div>
+
+                <div className="mb-8 rounded-2xl border border-white/10 bg-[#111113] p-5 sm:p-6">
+
+                    <div className="mb-6">
+                        <h3 className="text-lg font-semibold">
+                            Workspace members
+                        </h3>
+
+                        <p className="mt-1 text-sm text-zinc-500">
+                            People who have access to this workspace.
+                        </p>
+                    </div>
+
+                    {members.length === 0 ? (
+                        <p className="py-8 text-center text-sm text-zinc-500">
+                            No members found.
+                        </p>
+                    ) : (
+                        <div className="space-y-3">
+
+                            {members.map(member => (
+                                <div
+                                    key={member.user_id}
+                                    className="flex flex-col gap-4 rounded-xl border border-white/10 bg-[#09090b] p-4 sm:flex-row sm:items-center sm:justify-between"
+                                >
+
+                                    <div className="flex min-w-0 items-center gap-3">
+
+                                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-violet-500/10 font-semibold text-violet-400">
+                                            {(member.user.display_name || member.user.email).charAt(0).toUpperCase()}
+                                        </div>
+
+                                        <div className="min-w-0">
+                                            <p className="truncate text-sm font-semibold">
+                                                {member.user.display_name || 'User'}
+                                            </p>
+
+                                            <p className="truncate text-xs text-zinc-500">
+                                                {member.user.email}
+                                            </p>
+                                        </div>
+
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-3">
+
+                                        <span className="rounded-lg bg-white/5 px-3 py-2 text-xs capitalize text-zinc-400">
+                                            {member.role}
+                                        </span>
+
+                                        {canManage && member.role !== 'owner' && (
+                                            <>
+                                                <select
+                                                    value={member.role}
+                                                    onChange={(e) => changeRole(member.user_id, e.target.value)}
+                                                    className="rounded-lg border border-white/10 bg-[#18181b] px-3 py-2 text-xs text-white outline-none focus:border-violet-500"
+                                                >
+                                                    <option value="member">Member</option>
+                                                    <option value="admin">Admin</option>
+                                                </select>
+
+                                                <button
+                                                    onClick={() => removeMember(member.user_id)}
+                                                    className="rounded-lg px-3 py-2 text-xs text-red-400 transition hover:bg-red-500/10"
+                                                >
+                                                    Remove
+                                                </button>
+                                            </>
+                                        )}
+
+                                    </div>
+
+                                </div>
+                            ))}
+
+                        </div>
+                    )}
+
+                </div>
+
+                {canManage && (
+                    <div className="mb-8 grid grid-cols-1 gap-5 lg:grid-cols-2">
+
+                        <div className="rounded-2xl border border-white/10 bg-[#111113] p-5 sm:p-6">
+
+                            <h3 className="text-lg font-semibold">
+                                Add existing member
+                            </h3>
+
+                            <p className="mt-1 text-sm text-zinc-500">
+                                Add a user using their user ID.
+                            </p>
+
+                            <form onSubmit={addMember} className="mt-6 space-y-4">
+
+                                <div>
+                                    <label className="mb-2 block text-sm text-zinc-300">
+                                        User ID
+                                    </label>
+
+                                    <input
+                                        value={userId}
+                                        onChange={(e) => setUserId(e.target.value)}
+                                        placeholder="Enter user UUID"
+                                        required
+                                        className="w-full rounded-xl border border-white/10 bg-[#09090b] px-4 py-3 text-sm text-white outline-none placeholder:text-zinc-600 focus:border-violet-500"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="mb-2 block text-sm text-zinc-300">
+                                        Role
+                                    </label>
+
+                                    <select
+                                        value={role}
+                                        onChange={(e) => setRole(e.target.value)}
+                                        className="w-full rounded-xl border border-white/10 bg-[#09090b] px-4 py-3 text-sm text-white outline-none focus:border-violet-500"
+                                    >
+                                        <option value="member">Member</option>
+                                        <option value="admin">Admin</option>
+                                    </select>
+                                </div>
+
+                                <button
+                                    type="submit"
+                                    disabled={saving}
+                                    className="w-full rounded-xl bg-violet-600 py-3 text-sm font-semibold transition hover:bg-violet-500 disabled:opacity-50"
+                                >
+                                    {saving ? 'Adding...' : 'Add member'}
+                                </button>
+
+                            </form>
+
+                        </div>
+
+                        <div className="rounded-2xl border border-white/10 bg-[#111113] p-5 sm:p-6">
+
+                            <h3 className="text-lg font-semibold">
+                                Invite member
+                            </h3>
+
+                            <p className="mt-1 text-sm text-zinc-500">
+                                Invite someone using their email address.
+                            </p>
+
+                            <form onSubmit={inviteMember} className="mt-6 space-y-4">
+
+                                <div>
+                                    <label className="mb-2 block text-sm text-zinc-300">
+                                        Email address
+                                    </label>
+
+                                    <input
+                                        type="email"
+                                        value={email}
+                                        onChange={(e) => setEmail(e.target.value)}
+                                        placeholder="example@email.com"
+                                        required
+                                        className="w-full rounded-xl border border-white/10 bg-[#09090b] px-4 py-3 text-sm text-white outline-none placeholder:text-zinc-600 focus:border-violet-500"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="mb-2 block text-sm text-zinc-300">
+                                        Role
+                                    </label>
+
+                                    <select
+                                        value={role}
+                                        onChange={(e) => setRole(e.target.value)}
+                                        className="w-full rounded-xl border border-white/10 bg-[#09090b] px-4 py-3 text-sm text-white outline-none focus:border-violet-500"
+                                    >
+                                        <option value="member">Member</option>
+                                        <option value="admin">Admin</option>
+                                    </select>
+                                </div>
+
+                                <button
+                                    type="submit"
+                                    disabled={saving}
+                                    className="w-full rounded-xl border border-violet-500/30 bg-violet-500/10 py-3 text-sm font-semibold text-violet-400 transition hover:bg-violet-500/20 disabled:opacity-50"
+                                >
+                                    {saving ? 'Sending...' : 'Send invitation'}
+                                </button>
+
+                            </form>
+
+                        </div>
+
+                    </div>
+                )}
+
+                {isOwner && (
+                    <div className="rounded-2xl border border-amber-500/20 bg-[#111113] p-5 sm:p-6">
+
+                        <h3 className="text-lg font-semibold">
+                            Transfer ownership
+                        </h3>
+
+                        <p className="mt-1 text-sm text-zinc-500">
+                            Give workspace ownership to another member.
+                        </p>
+
+                        <form onSubmit={transferOwnership} className="mt-5 flex flex-col gap-3 sm:flex-row">
+
+                            <select
+                                value={transferId}
+                                onChange={(e) => setTransferId(e.target.value)}
+                                required
+                                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#09090b] px-4 py-3 text-sm text-white outline-none focus:border-amber-500"
+                            >
+                                <option value="">Select a member</option>
+
+                                {members.filter(item => item.role !== 'owner').map(member => (
+                                    <option key={member.user_id} value={member.user_id}>
+                                        {member.user.display_name || member.user.email}
+                                    </option>
+                                ))}
+
+                            </select>
+
+                            <button
+                                type="submit"
+                                disabled={saving || !transferId}
+                                className="rounded-xl bg-amber-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-amber-500 disabled:opacity-50"
+                            >
+                                Transfer ownership
+                            </button>
+
+                        </form>
+
+                    </div>
+                )}
+
+                {!isOwner && (
+                    <div className="mt-8 rounded-2xl border border-red-500/20 bg-[#111113] p-5 sm:p-6">
+
+                        <h3 className="text-lg font-semibold">
+                            Leave workspace
+                        </h3>
+
+                        <p className="mt-1 text-sm text-zinc-500">
+                            You will no longer have access to this workspace.
+                        </p>
+
+                        <button
+                            onClick={leaveWorkspace}
+                            className="mt-5 rounded-xl border border-red-500/30 px-5 py-3 text-sm font-semibold text-red-400 transition hover:bg-red-500/10"
+                        >
+                            Leave workspace
+                        </button>
+
+                    </div>
+                )}
+
+            </main>
+
+        </div>
+    )
+}
+
+export default WorkspaceDetails
+
+========== ./app/Workspaces.tsx ==========
+import React from 'react'
+
+const Workspaces = () => {
+  return (
+    <div>
+      hello
+    </div>
+  )
+}
+
+export default Workspaces
+
+========== ./components/layout/AuthGuard.tsx ==========
+'use client'
+
+import { useEffect, useState } from 'react'
+import axios from 'axios'
+import { usePathname } from 'next/navigation'
+import { getToken, removeToken } from '@/lib/token'
+
+const api = 'http://127.0.0.1:3000/api/v1'
+
+const AuthGuard = ({ children }: any) => {
+    const pathname = usePathname()
+    const [loading, setLoading] = useState(true)
+
+    useEffect(() => {
+        if (pathname === '/login' || pathname === '/register') {
+            setLoading(false)
+            return
+        }
+
+        const token = getToken()
+
+        if (!token) {
+            window.location.href = '/login'
+            return
+        }
+
+        async function checkUser() {
+            try {
+                await axios.get(api + '/auth/me', {
+                    headers: {
+                        Authorization: `Bearer ${token}`
+                    }
+                })
+
+                setLoading(false)
+
+            } catch (error: any) {
+                removeToken()
+                window.location.href = '/login'
+            }
+        }
+
+        checkUser()
+
+        function checkTokenChange() {
+            const currentToken = getToken()
+
+            if (!currentToken || currentToken !== token) {
+                removeToken()
+                window.location.href = '/login'
+            }
+        }
+
+        window.addEventListener('storage', checkTokenChange)
+
+        const interval = setInterval(checkTokenChange, 500)
+
+        return () => {
+            window.removeEventListener('storage', checkTokenChange)
+            clearInterval(interval)
+        }
+
+    }, [pathname])
+
+    if (pathname === '/login' || pathname === '/register') {
+        return children
+    }
+
+    if (loading) {
+        return (
+            <div className="min-h-screen flex items-center justify-center">
+                <p className="text-gray-500">Loading...</p>
+            </div>
+        )
+    }
+
+    return children
+}
+
+export default AuthGuard
+
+========== ./lib/token.ts ==========
+export function saveToken(accessToken: string, refreshToken: string) {
+    localStorage.setItem("access_token", accessToken)
+    localStorage.setItem("refresh_token", refreshToken)
+}
+
+export function getToken() {
+    return localStorage.getItem("access_token")
+}
+
+export function removeToken() {
+    localStorage.removeItem("access_token")
+    localStorage.removeItem("refresh_token")
+}
+========== ./next-env.d.ts ==========
+/// <reference types="next" />
+/// <reference types="next/image-types/global" />
+import "./.next/dev/types/routes.d.ts";
+import "./.next/dev/types/root-params.d.ts";
+
+// NOTE: This file should not be edited
+// see https://nextjs.org/docs/app/api-reference/config/typescript for more information.
+
+========== ./next.config.ts ==========
+import type { NextConfig } from "next";
+
+const nextConfig: NextConfig = {
+  /* config options here */
+  cacheComponents: true,
+  partialPrefetching: true,
+  turbopack: {
+    rules: {
+      "*.css": {
+        loaders: ["@tailwindcss/turbopack"],
+        as: "*.css",
+      },
+    },
+  },
+};
+
+export default nextConfig;
+
+========== ./package.json ==========
+{
+  "name": "my-next-app",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint"
+  },
+  "dependencies": {
+    "axios": "^1.23.0",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.3",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5"
+  }
+}
+
+========== ./tsconfig.json ==========
+{
+  "compilerOptions": {
+    "target": "ES2017",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "allowJs": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "incremental": true,
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "paths": {
+      "@/*": ["./*"]
+    }
+  },
+  "include": [
+    "next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    ".next/types/**/*.ts",
+    ".next/dev/types/**/*.ts",
+    "**/*.mts"
+  ],
+  "exclude": ["node_modules"]
+}
